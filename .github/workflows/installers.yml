@@ -168,7 +168,7 @@ jobs:
         with:
           version: '6.12.1'
           arch: ${{ matrix.qt_arch }}
-          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8e4ea786f8a4f9dc578516738a137dec80a0362c
           modules: qtwebengine qtwebchannel qtpositioning
           cache: true
 

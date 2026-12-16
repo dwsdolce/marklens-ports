@@ -172,16 +172,28 @@ jobs:
       # test on a Windows machine. A fresh download hung the same way, so it was
       # not a stale cache.
       #
-      # aqtsource, rather than the released aqtinstall, because Qt 6.11
-      # reorganised its Windows repository - packages moved out of a combined
-      # qt6_6111/qt6_6111/ directory into per-architecture ones - and released
-      # aqtinstall still asks for the old path and gets a 404. 6.12 keeps that
-      # same layout (qt6_6120_msvc2022_64 beside qt6_6111_msvc2022_64) and
-      # offers an identical addon list, so the pin still covers it. The fix is
-      # miurahr/aqtinstall#1000, merged 2026-03-24, and there has been no
-      # release since 3.3.0 in June 2025 to carry it. Pinned to the merge commit
-      # rather than a branch or a PR ref, so it cannot drift, and applied on
-      # every platform so all three install Qt with the same tool.
+      # aqtsource, rather than the released aqtinstall, because two changes on
+      # Qt's side need fixes that no release carries - there has been none
+      # since 3.3.0 in June 2025:
+      #
+      #  - Qt 6.11 reorganised its Windows repository, moving packages out of a
+      #    combined qt6_6111/qt6_6111/ directory into per-architecture ones, and
+      #    released aqtinstall asks for the old path and gets a 404. Fixed by
+      #    miurahr/aqtinstall#1000, merged 2026-03-24.
+      #
+      #  - Qt 6.12 versions WebEngine on its own, under extensions/qtwebengine/
+      #    <qt>/<webengine>/ (6121/61401/ is WebEngine 6.140.1). 6.12.1 has
+      #    only that layout, so the #1000 commit reported qtwebengine "not
+      #    found". 6.12.0 still has the old architecture folders beside it,
+      #    holding an older WebEngine that does not match the rest of 6.12.0
+      #    (QTBUG-149519, QTBUG-149634) - that is what CI installed for a day,
+      #    and every WebEngine test on Windows hung on it. Fixed by
+      #    miurahr/aqtinstall#1048, merged 2026-11-22, which also takes the
+      #    highest WebEngine when `qtwebengine` is asked for without a version.
+      #
+      # Pinned to #1048's merge commit, which contains #1000 too, rather than a
+      # branch or a PR ref, so it cannot drift, and applied on every platform so
+      # all three install Qt with the same tool.
       #
       # Briefly the Windows job ran Qt 6.10.0 instead. That worked, but it meant
       # testing a Qt we do not ship, and 6.10.0 segfaults QtWebEngine's GL setup
@@ -194,7 +206,7 @@ jobs:
         with:
           version: '6.12.1'
           arch: ${{ matrix.qt_arch }}
-          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8e4ea786f8a4f9dc578516738a137dec80a0362c
           modules: qtwebengine qtwebchannel qtpositioning
           cache: true
 
