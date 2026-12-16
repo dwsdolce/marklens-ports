@@ -156,13 +156,20 @@ jobs:
 
       # WebEngine is not part of the base install and pulls in WebChannel and
       # Positioning, exactly as cpp/README.md tells a person installing Qt by
-      # hand. 6.11.1 is what the ports are developed against, and testing the Qt
-      # that ships is the point.
+      # hand. 6.12.0 is what the ports are developed against, and testing the Qt
+      # that ships is the point - Homebrew's qt is 6.12.0 and PySide6 6.12.0
+      # carries the same Qt, so this is now one version across all three ports.
+      #
+      # It was 6.11.1 until QTBUG-147602, a crash in QImage::toCGImage() on
+      # macOS, made 6.11.0 and 6.11.1 the two releases not to be on. 6.11.2
+      # also carries that fix; 6.12.0 is simply where the ports went.
       #
       # aqtsource, rather than the released aqtinstall, because Qt 6.11
       # reorganised its Windows repository - packages moved out of a combined
       # qt6_6111/qt6_6111/ directory into per-architecture ones - and released
-      # aqtinstall still asks for the old path and gets a 404. The fix is
+      # aqtinstall still asks for the old path and gets a 404. 6.12 keeps that
+      # same layout (qt6_6120_msvc2022_64 beside qt6_6111_msvc2022_64) and
+      # offers an identical addon list, so the pin still covers it. The fix is
       # miurahr/aqtinstall#1000, merged 2026-03-24, and there has been no
       # release since 3.3.0 in June 2025 to carry it. Pinned to the merge commit
       # rather than a branch or a PR ref, so it cannot drift, and applied on
@@ -177,7 +184,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.11.1'
+          version: '6.12.0'
           arch: ${{ matrix.qt_arch }}
           aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
           modules: qtwebengine qtwebchannel qtpositioning
