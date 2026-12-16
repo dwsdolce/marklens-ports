@@ -1,0 +1,234 @@
+name: Release (signed macOS)
+
+# The macOS disk images, signed with the owner's Developer ID and notarised by
+# Apple, built by each port's packaging/build_mac exactly as they are on the
+# owner's Mac.
+#
+# Separate from installers.yml, and for two reasons rather than one. The
+# credentials live in the macos-signing environment, which holds a run until
+# the owner approves it - so a workflow that needed them could not also be the
+# one you run casually to check a packaging script still works. And a signed
+# build means something different: installers.yml answers "does this still
+# package", this answers "is this fit to give somebody".
+#
+# The environment needs five secrets, the same five guitar_tap and sheaf use:
+#
+#   MACOS_CERTIFICATE_P12       Developer ID Application cert + key, base64
+#   MACOS_CERTIFICATE_PASSWORD  its password
+#   APPSTORE_API_KEY_P8         App Store Connect key, for notarytool
+#   APPSTORE_API_KEY_ID
+#   APPSTORE_API_ISSUER_ID
+#
+# There is no unsigned fallback here on purpose. A job that quietly produced
+# an unsigned image when a secret was missing would be worse than one that
+# fails, because the artifact would look like a release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag, branch or commit to build (blank for this branch)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  # The owner's Developer ID team, written out as guitar_tap and sheaf write
+  # it. Not a secret - every signed binary carries it - and deliberately a
+  # literal rather than something read back from the certificate that just
+  # signed the image, which would compare the build against itself and pass
+  # even if the wrong certificate had been loaded.
+  TEAM_ID: 43QHHT3XK2
+
+jobs:
+  python:
+    name: Python DMG (signed)
+    runs-on: macos-latest
+    environment: macos-signing
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          # The build number is the commit count, and it is stamped into the
+          # filename - a shallow clone would call every release build 1.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      # build_mac refuses to run without VIRTUAL_ENV, and packaging/setup
+      # wants the repository root's venv specifically. Same as installers.yml.
+      - name: Create and activate the project venv
+        run: |
+          python -m venv .venv
+          echo "VIRTUAL_ENV=${GITHUB_WORKSPACE}/.venv" >> "$GITHUB_ENV"
+          echo "${GITHUB_WORKSPACE}/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install
+        run: pip install -e "python/.[packaging]"
+
+      - name: create-dmg
+        run: brew install create-dmg
+
+      - name: Setup
+        working-directory: python
+        run: packaging/setup
+
+      - uses: ./.github/actions/macos-signing
+        with:
+          certificate-p12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          certificate-password: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          api-key-p8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+          api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
+          api-issuer-id: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+
+      # Signs, notarises and staples, because CODESIGN_IDENTITY and
+      # NOTARY_PROFILE are now set. The script is unchanged from the one run
+      # by hand on a Mac.
+      - name: Build
+        working-directory: python
+        run: packaging/build_mac dmg
+
+      - name: Check the signature and notarisation
+        run: .github/scripts/verify_signed_dmg.sh python "$TEAM_ID" webengine
+
+      # Before the upload, and before anything can fail: a keychain holding a
+      # private key should not outlive the job that needed it.
+      - name: Remove the signing keychain
+        if: ${{ always() }}
+        run: |
+          [ -z "${SIGNING_KEYCHAIN:-}" ] || security delete-keychain "$SIGNING_KEYCHAIN"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marklens-python-macos-signed
+          path: python/*.dmg
+          if-no-files-found: error
+
+  cpp:
+    name: C++ DMG (signed)
+    runs-on: macos-latest
+    environment: macos-signing
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          arch: clang_64
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          modules: qtwebengine qtwebchannel qtpositioning
+          cache: true
+
+      # build_mac stamps the icon and the version with tools/gen_version_build.py.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: create-dmg
+        run: brew install create-dmg
+
+      # QTDIR: aqt installs outside the trees setup searches, so without it
+      # setup reports "MISSING Qt 6" with Qt installed.
+      - name: Setup
+        working-directory: cpp
+        run: QTDIR="$QT_ROOT_DIR" packaging/setup
+
+      - uses: ./.github/actions/macos-signing
+        with:
+          certificate-p12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          certificate-password: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          api-key-p8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+          api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
+          api-issuer-id: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+
+      # The port where signing has actually gone wrong before: macdeployqt
+      # never applies the hardened runtime, and the WebEngine helper needs
+      # entitlements of its own, so build_mac re-signs the bundle inside out
+      # rather than letting --deep do it. That is the path this exercises.
+      - name: Build
+        working-directory: cpp
+        run: packaging/build_mac dmg
+
+      - name: Check the signature and notarisation
+        run: .github/scripts/verify_signed_dmg.sh cpp "$TEAM_ID" webengine
+
+      - name: Remove the signing keychain
+        if: ${{ always() }}
+        run: |
+          [ -z "${SIGNING_KEYCHAIN:-}" ] || security delete-keychain "$SIGNING_KEYCHAIN"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marklens-cpp-macos-signed
+          path: cpp/*.dmg
+          if-no-files-found: error
+
+  rust:
+    name: Rust DMG (signed)
+    runs-on: macos-latest
+    environment: macos-signing
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/src-tauri
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: create-dmg
+        run: brew install create-dmg
+
+      - name: Setup
+        working-directory: rust
+        run: packaging/setup
+
+      - uses: ./.github/actions/macos-signing
+        with:
+          certificate-p12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          certificate-password: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          api-key-p8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+          api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
+          api-issuer-id: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+
+      - name: Build
+        working-directory: rust
+        run: packaging/build_mac dmg
+
+      - name: Check the signature and notarisation
+        run: .github/scripts/verify_signed_dmg.sh rust "$TEAM_ID"
+
+      - name: Remove the signing keychain
+        if: ${{ always() }}
+        run: |
+          [ -z "${SIGNING_KEYCHAIN:-}" ] || security delete-keychain "$SIGNING_KEYCHAIN"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marklens-rust-macos-signed
+          path: rust/*.dmg
+          if-no-files-found: error
