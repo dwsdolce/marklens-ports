@@ -10,8 +10,28 @@ REM you want the packaged artefact instead.
 
 cd /d "%~dp0\.."
 
-if not exist "build\CMakeCache.txt" (
-    echo Configuring build\ ...
+REM Configure on first use, and again when the compiler build\ was configured
+REM with has gone. A Visual Studio update installs MSVC in a new versioned
+REM folder and deletes the old one, but build\ keeps the full path to the old
+REM cl.exe, so the next reconfigure - after any commit, since .git\logs\HEAD is
+REM one of its inputs - fails with "is not a full path to an existing compiler
+REM tool". Removing the cache and CMakeFiles\ makes CMake look for the compiler
+REM again; `cmake --fresh` does the same but needs CMake 3.24, and the project
+REM asks 3.19. The space after COMPILER in the pattern matches only the line
+REM naming the compiler, not its neighbours such as CMAKE_CXX_COMPILER_ID.
+set "CONFIGURE="
+if not exist "build\CMakeCache.txt" set "CONFIGURE=Configuring build\ ..."
+if not defined CONFIGURE for /d %%v in ("build\CMakeFiles\*") do (
+    for %%f in ("%%~v\CMakeCXXCompiler.cmake" "%%~v\CMakeCCompiler.cmake") do (
+        if exist "%%~f" for /f usebackq^ tokens^=2^ delims^=^" %%p in (`findstr /b /r /c:"set(CMAKE_CX*_COMPILER " "%%~f"`) do (
+            if not exist "%%~p" set "CONFIGURE=The compiler build\ was configured with is gone; reconfiguring ..."
+        )
+    )
+)
+if defined CONFIGURE (
+    echo %CONFIGURE%
+    if exist "build\CMakeCache.txt" del /q "build\CMakeCache.txt"
+    if exist "build\CMakeFiles" rmdir /s /q "build\CMakeFiles"
     cmake -B build || exit /b 1
 )
 

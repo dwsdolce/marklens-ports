@@ -10,9 +10,33 @@
 
 cd "$(dirname "$0")/.."
 
-# Configure on first use, then build. cmake is cheap when nothing changed.
+# Configure on first use, and again when the compiler build/ was configured
+# with has gone. A Visual Studio update installs MSVC in a new versioned folder
+# and deletes the old one, but build/ keeps the full path to the old cl.exe, so
+# the next reconfigure - after any commit, since .git/logs/HEAD is one of its
+# inputs - fails with "is not a full path to an existing compiler tool".
+# Removing the cache and CMakeFiles/ makes CMake look for the compiler again;
+# `cmake --fresh` does the same but needs CMake 3.24, and the project asks 3.19.
+configure=""
 if [ ! -f build/CMakeCache.txt ]; then
-    echo "Configuring build/ ..."
+    configure="Configuring build/ ..."
+else
+    for record in build/CMakeFiles/*/CMakeCXXCompiler.cmake build/CMakeFiles/*/CMakeCCompiler.cmake; do
+        [ -f "$record" ] || continue
+        # Only the line naming the compiler: the space and quote after COMPILER
+        # keep out its neighbours, such as CMAKE_CXX_COMPILER_ID "MSVC".
+        compiler=$(sed -n 's/^set(CMAKE_C[X]*_COMPILER "\(.*\)")$/\1/p' "$record" | head -1)
+        [ -n "$compiler" ] || continue
+        command -v cygpath >/dev/null 2>&1 && compiler="$(cygpath -u "$compiler")"
+        if [ ! -f "$compiler" ]; then
+            configure="The compiler build/ was configured with is gone; reconfiguring ..."
+            break
+        fi
+    done
+fi
+if [ -n "$configure" ]; then
+    echo "$configure"
+    rm -rf build/CMakeCache.txt build/CMakeFiles
     cmake -B build || exit 1
 fi
 
