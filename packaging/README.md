@@ -290,6 +290,39 @@ both are reported rather than fetched. Linux needs `appimagetool`, which `setup`
 *does* download, into `packaging/tools/` at the repository root; `build_linux`
 takes `$APPIMAGETOOL`, then `PATH`, then `~/bin`, then `packaging/tools/`.
 
+**Never upgrade PySide6 in place.** It is five distributions - `PySide6`,
+`PySide6-Essentials`, `PySide6-Addons`, `PySide6-Pdf` and `PySide6-WebEngine`,
+the last two versioned separately as `6.x.y.140` - and all five install into
+one `site-packages/PySide6/` directory, with some files listed in more than
+one `RECORD`. `pip install --upgrade` interleaves uninstalling the old with
+installing the new, so one distribution's uninstall step deletes a file
+another has just written. The `RECORD` still lists it. Nothing errors.
+
+```bash
+pip uninstall -y PySide6 PySide6-Addons PySide6-Essentials PySide6-Pdf PySide6-WebEngine
+pip install "PySide6>=6.12.1"
+```
+
+It has bitten twice, and both times the symptom pointed somewhere else.
+Upgrading 6.11 to 6.12 removed `QtWebEngineCore.abi3.so`, because WebEngine
+moved into a wheel of its own and Addons' uninstall took the file with it -
+which reads as `ModuleNotFoundError: No module named
+'PySide6.QtWebEngineCore'`, as though the port were at fault. Upgrading 6.12.0
+to 6.12.1 removed `py.typed`, all 61 `.pyi` stubs and `PySide6.__version__`,
+which reads as ten mypy `missing library stubs` errors and an `AttributeError`
+from the About dialog, as though Qt had changed its API.
+
+So when PySide6 behaves as though it has changed, check the install first:
+
+```bash
+python -c "import PySide6, pathlib; p = pathlib.Path(PySide6.__file__).parent
+print('py.typed', (p / 'py.typed').exists(), '| pyi', len(list(p.glob('*.pyi'))))"
+```
+
+A healthy install says `py.typed True | pyi 61`. Zero stubs means the
+directory has been half-deleted, not that upstream dropped anything, and the
+uninstall-then-install above puts it back.
+
 **C++** — CMake, Qt 6 with WebEngineWidgets, md4c, and Python 3. Set
 `CMAKE_PREFIX_PATH` to the Qt installation (semicolon-separated if md4c lives
 somewhere of its own). No generator or compiler is forced: CMake picks the
