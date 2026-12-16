@@ -135,11 +135,46 @@ for. Each has its own display name (`Marklens Python`, `Marklens C++`,
 `Marklens Rust`), its own executable name, its own Windows AppId, and its own
 macOS bundle identifier, so installing one never disturbs another.
 
+## What CI builds
+
+`.github/workflows/installers.yml` runs every one of these scripts - three
+ports on all three platforms - and keeps the installers as run artifacts. It
+is not on every push: nine jobs, each installing Qt or a Python runtime before
+it packages anything, is far past what a one-line change should cost, and
+packaging breaks when a tool or a wheel moves rather than when the source
+does. Run it from the Actions tab, or let a `v*` tag start it.
+
+It runs `packaging/setup` rather than arranging the dependencies itself, which
+`tests.yml` deliberately does not. The difference is the point: setup's job is
+to make a clean machine ready, and a runner is the only genuinely clean
+machine this project has, so a failure there is a finding about setup.
+
+On Linux it goes one step further for the two Qt ports - installs the `.deb`
+and starts `/usr/bin/<name>` from it. That is the shape of bug packaging
+introduces, where the source tree runs and the installed tree does not,
+because a library was never collected or was referred to by a path that only
+resolves next to the build.
+
+Three things it does **not** do, which is why the record below still matters:
+
+- **Signing, notarisation and stapling.** `build_mac` takes those from
+  `CODESIGN_IDENTITY` and `NOTARY_PROFILE`, and this repository is public with
+  no Developer ID in it. Every notarisation failure so far was found by
+  notarising; an unsigned DMG says the bundle builds and nothing about whether
+  Apple will accept it.
+- **Installing for real** - Inno Setup actually installing, a DMG dragged to
+  Applications, a `.deb` on a desktop rather than a runner.
+- **Rendering.** Starting the installed binary proves it finds its libraries.
+  Proving a document *appears* needs the page driven from outside, which the
+  GUI tests do by linking against the port's library - and an installed
+  application has no such seam.
+
 ## What has actually been run
 
 These scripts were written on Windows and have since been exercised on Linux and
-on macOS. What follows is what was actually observed, platform by platform, so a
-reader can tell a tested path from a plausible one.
+on macOS. What follows is what was actually observed by hand, platform by
+platform, so a reader can tell a tested path from a plausible one. The versions
+and test counts are those of the run described, not of today's tree.
 
 Exercised on Windows 11, with CMake 4.4, Visual Studio 2026 (MSVC 14.51),
 Qt 6.11.1, Rust 1.97 and Inno Setup 6:

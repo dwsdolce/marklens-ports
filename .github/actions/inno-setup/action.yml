@@ -1,0 +1,24 @@
+name: Inno Setup
+description: >
+  Install Inno Setup 6 where the three build_win scripts look for it.
+
+runs:
+  using: composite
+  steps:
+    # Each port's build_win hardcodes
+    # "C:/Program Files (x86)/Inno Setup 6/ISCC.exe" and fails with a link to
+    # jrsoftware.org if it is not there. Chocolatey installs it exactly there,
+    # so nothing in the scripts has to know it was CI that put it on the
+    # runner rather than a person.
+    - shell: pwsh
+      run: choco install innosetup --no-progress -y
+
+    - shell: bash
+      run: |
+        iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+        if [ ! -f "$iscc" ]; then
+          echo "Inno Setup did not land where build_win looks for it:"
+          echo "  C:/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          exit 1
+        fi
+        echo "ISCC is where build_win expects it"

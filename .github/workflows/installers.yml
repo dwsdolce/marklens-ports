@@ -1,0 +1,303 @@
+name: Installers
+
+# Tests.yml proves the code works. This proves it can be *shipped*, which is a
+# different thing and has failed on its own: a WebEngine helper that could not
+# find its libraries, and a stray directory in a wheel that made PyInstaller
+# build a malformed framework. Neither is visible to ctest or pytest, because
+# both only appear once the thing is packaged.
+#
+# Not on every push. Nine jobs, each installing Qt or a Python runtime and then
+# packaging it, is a long way past what a one-line change should cost - and
+# packaging breaks on its own schedule, when a tool or a wheel changes, rather
+# than when the source does. Run it before a release, or when a packaging
+# script or a dependency moves.
+#
+# What this does NOT cover, and packaging/README.md still has to record by
+# hand:
+#
+#   - Signing, notarisation and stapling. build_mac takes those from
+#     CODESIGN_IDENTITY and NOTARY_PROFILE, deliberately unset here: this
+#     repository is public and no Developer ID is baked into it. Every
+#     notarisation failure so far was found by notarising, so an unsigned DMG
+#     proves the bundle builds and nothing about whether Apple will accept it.
+#   - Installing for real - Inno Setup actually installing, a DMG dragged to
+#     Applications, a .deb on a desktop rather than a runner.
+#   - Anything needing a display or a GPU.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  python:
+    name: Python installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      # Full history: the build number is the commit count, and a shallow
+      # clone makes every port call itself build 1 - which would then be
+      # stamped into an installer filename.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          # Not the 3.12 floor that tests.yml uses. An installer embeds this
+          # interpreter, so the question here is "does the runtime we ship
+          # package correctly", and that should be the one a release carries.
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: python/pyproject.toml
+
+      - name: System libraries for QtWebEngine
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libnss3 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-cursor0 libegl1 libgl1 libasound2t64
+
+      # rpmbuild is the one Linux packaging tool apt has to provide; setup
+      # reports it as a note rather than a requirement, and a build without it
+      # quietly produces one format fewer. Here that would be a silent gap.
+      # rpm for rpmbuild, which setup reports as a note rather than a
+      # requirement - a build without it quietly produces one format fewer,
+      # and here that would be a silent gap. xvfb because the installed
+      # application is started under a real display rather than the offscreen
+      # platform; see .github/scripts/smoke_installed.sh for why.
+      - name: Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends rpm xvfb
+
+      - uses: ./.github/actions/inno-setup
+        if: runner.os == 'Windows'
+
+      # The venv is not optional and not a CI convenience: build_win,
+      # build_mac and build_linux all refuse to run without VIRTUAL_ENV set,
+      # and packaging/setup fails unless the active one is the repository
+      # root's. That is the documented developer flow - "with the
+      # repository-root venv activated" - so CI follows it rather than
+      # pip-installing into the runner's interpreter the way tests.yml does.
+      # Exported through GITHUB_ENV so the later steps inherit it.
+      - name: Create and activate the project venv
+        shell: bash
+        run: |
+          python -m venv .venv
+          if [ "${RUNNER_OS}" = "Windows" ]; then bin=Scripts; else bin=bin; fi
+          echo "VIRTUAL_ENV=${GITHUB_WORKSPACE}/.venv" >> "$GITHUB_ENV"
+          echo "${GITHUB_WORKSPACE}/.venv/${bin}" >> "$GITHUB_PATH"
+
+      - name: Install
+        shell: bash
+        run: pip install -e "python/.[packaging]"
+
+      # Downloads linuxdeploy and its Qt plugin into packaging/tools/. On the
+      # other two platforms the deploy tool comes from the Python wheel, so
+      # there is nothing to fetch and setup is a check.
+      - name: Setup
+        working-directory: python
+        shell: bash
+        run: packaging/setup
+
+      - name: Build installer
+        working-directory: python
+        shell: bash
+        run: packaging/build_${{ runner.os == 'Windows' && 'win' || runner.os == 'macOS' && 'mac' || 'linux' }}
+
+      - name: What came out
+        shell: bash
+        run: .github/scripts/check_artifacts.sh python
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marklens-python-${{ matrix.os }}
+          path: |
+            python/installer/*.exe
+            python/dist/*.AppImage
+            python/dist/*.deb
+            python/dist/*.rpm
+            python/*.dmg
+          if-no-files-found: error
+
+      # The check the record calls "installed from the .deb; renders from the
+      # installed tree", as far as a runner can take it: install the package
+      # and start the installed binary, which is the one that has to find its
+      # own copy of Qt. This is the shape of bug packaging introduces - the
+      # source tree runs and the installed tree does not.
+      - name: Install the .deb and start it
+        if: runner.os == 'Linux'
+        run: .github/scripts/smoke_installed.sh python/dist marklens-py
+
+  cpp:
+    name: C++ installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            qt_arch: linux_gcc_64
+          - os: windows-latest
+            qt_arch: win64_msvc2022_64
+          - os: macos-latest
+            qt_arch: clang_64
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The same Qt tests.yml installs, and for the same reason - see the long
+      # note there about the version and the pinned aqtinstall.
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          arch: ${{ matrix.qt_arch }}
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          modules: qtwebengine qtwebchannel qtpositioning
+          cache: true
+
+      - name: System libraries for QtWebEngine
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libnss3 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-cursor0 libegl1 libgl1 libasound2t64 \
+            libxcomposite1 libxdamage1 libxrandr2 libxtst6 libatk1.0-0t64 \
+            libatk-bridge2.0-0t64 libcups2t64 libdrm2 libgbm1 libpango-1.0-0
+
+      # rpm for rpmbuild, which setup reports as a note rather than a
+      # requirement - a build without it quietly produces one format fewer,
+      # and here that would be a silent gap. xvfb because the installed
+      # application is started under a real display rather than the offscreen
+      # platform; see .github/scripts/smoke_installed.sh for why.
+      - name: Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends rpm xvfb
+
+      - uses: ./.github/actions/inno-setup
+        if: runner.os == 'Windows'
+
+      # Python 3 is not optional here: build_win and build_mac stamp the icon
+      # and the version with tools/gen_version_build.py.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      # tests.yml deliberately fetches md4c by hand rather than running setup,
+      # because setup judges a developer's whole environment and a runner
+      # arranges things differently. Here setup is run on purpose, and the
+      # difference is the point: its job is to make a clean machine ready to
+      # build, and a runner is the only genuinely clean machine this project
+      # has. If setup cannot do that here, it would not do it for somebody
+      # cloning the repository either - so a failure in this step is a real
+      # finding rather than CI being awkward.
+      - name: Setup
+        working-directory: cpp
+        shell: bash
+        run: packaging/setup
+
+      - name: Build installer
+        working-directory: cpp
+        shell: bash
+        run: packaging/build_${{ runner.os == 'Windows' && 'win' || runner.os == 'macOS' && 'mac' || 'linux' }}
+
+      - name: What came out
+        shell: bash
+        run: .github/scripts/check_artifacts.sh cpp
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marklens-cpp-${{ matrix.os }}
+          path: |
+            cpp/installer/*.exe
+            cpp/dist/*.AppImage
+            cpp/dist/*.deb
+            cpp/dist/*.rpm
+            cpp/*.dmg
+          if-no-files-found: error
+
+      - name: Install the .deb and start it
+        if: runner.os == 'Linux'
+        run: .github/scripts/smoke_installed.sh cpp/dist marklens-cpp
+
+  rust:
+    name: Rust installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/src-tauri
+
+      - name: Webview development packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      # rpm only: Tauri writes the .deb and .rpm itself, and this job has no
+      # start-it step to need a display for.
+      - name: Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends rpm
+
+      - uses: ./.github/actions/inno-setup
+        if: runner.os == 'Windows'
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      # Installs the Tauri CLI with cargo, which is the slow part of this job
+      # and why rust-cache is above it.
+      - name: Setup
+        working-directory: rust
+        shell: bash
+        run: packaging/setup
+
+      - name: Build installer
+        working-directory: rust
+        shell: bash
+        run: packaging/build_${{ runner.os == 'Windows' && 'win' || runner.os == 'macOS' && 'mac' || 'linux' }}
+
+      - name: What came out
+        shell: bash
+        run: .github/scripts/check_artifacts.sh rust
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marklens-rust-${{ matrix.os }}
+          path: |
+            rust/installer/*.exe
+            rust/dist/*.AppImage
+            rust/dist/*.deb
+            rust/dist/*.rpm
+            rust/*.dmg
+          if-no-files-found: error
+
+      # No start-it check for this port. The Qt ports have an offscreen
+      # platform plugin; WebKitGTK has no equivalent and wants a display, so
+      # the equivalent test would be measuring xvfb rather than the package.
