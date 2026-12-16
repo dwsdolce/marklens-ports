@@ -480,10 +480,14 @@ met everywhere.
 - **No screenshots.** A viewer is a visual program and the README asks the
   reader to take its word for it. To be captured on Windows, not macOS, so the
   three ports appear as a user of the most common platform would meet them.
-- **No CI.** Each port's suite runs on demand and nothing runs them together.
-  The Qt suites are already headless for exactly this reason, so the obstacle
-  is only the runner setup. Worth having for a repository whose whole claim is
-  that three implementations agree - and for catching a stale build artefact,
-  which has produced a false pass here before.
+- **Nothing proves an installer installs.** CI covers more than it did -
+  `tests.yml` runs all three suites on all three platforms, `installers.yml`
+  packages all three ports on all three and starts the Linux ones from their
+  own `.deb`, and `release.yml` builds the macOS images signed, notarised and
+  stapled. What none of them does is install for real: Inno Setup actually
+  running, a disk image dragged to Applications, a package on a desktop rather
+  than a runner. Nor does anything confirm a document *renders* from an
+  installed tree - the GUI tests reach the page by linking against the port's
+  library, and an installed application has no such seam.
 - **The Rust port has no GUI test.** See Testing above; the obstacle is
   structural rather than a missing file.

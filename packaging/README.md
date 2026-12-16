@@ -155,13 +155,36 @@ introduces, where the source tree runs and the installed tree does not,
 because a library was never collected or was referred to by a path that only
 resolves next to the build.
 
-Three things it does **not** do, which is why the record below still matters:
+The images it builds are unsigned, deliberately. Signing is opt-in in every
+`build_mac`, so that anyone who is not the owner can still build, and this
+workflow sets no identity.
 
-- **Signing, notarisation and stapling.** `build_mac` takes those from
-  `CODESIGN_IDENTITY` and `NOTARY_PROFILE`, and this repository is public with
-  no Developer ID in it. Every notarisation failure so far was found by
-  notarising; an unsigned DMG says the bundle builds and nothing about whether
-  Apple will accept it.
+## What CI signs
+
+`.github/workflows/release.yml` builds the three macOS disk images signed with
+the owner's Developer ID and notarised by Apple, the same arrangement
+`guitar_tap` and `sheaf` use. Five secrets live in a `macos-signing`
+environment that holds a run until the owner approves it; a keychain of the
+run's own carries the certificate and a notarytool profile and is deleted
+however the job ends. No build script knows it is running in CI: all three
+ports already take their identity from the environment.
+
+Two pairs of names are set, because the Rust port signs two things with two
+tools - Tauri's bundler signs the `.app` from `APPLE_SIGNING_IDENTITY`, and
+`build_mac` signs the image from `CODESIGN_IDENTITY`. Setting only the second
+pair produced an image correctly signed around an app that was never signed at
+all, which Apple reported as "the signature of the binary is invalid".
+
+Verification goes past "did it sign". The ticket must be **stapled**, because
+an image notarised but never stapled still opens on a machine that can reach
+Apple and refuses on one that cannot - so the failure belongs to somebody
+else, offline, later. For the two Qt ports it also checks `QtWebEngineProcess`
+is hardened and carries `allow-jit`: `macdeployqt` applies neither, `build_mac`
+re-signs the bundle inside out to fix that, and when it once did not,
+notarisation said only that the signature was invalid.
+
+Two things neither workflow does, which is why the record below still matters:
+
 - **Installing for real** - Inno Setup actually installing, a DMG dragged to
   Applications, a `.deb` on a desktop rather than a runner.
 - **Rendering.** Starting the installed binary proves it finds its libraries.
