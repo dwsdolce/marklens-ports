@@ -118,8 +118,8 @@ case "$(uname -s)" in
         # WebView2 ships with Windows 11 and current Windows 10. The installer
         # downloads Microsoft's bootstrapper when the runtime is missing, so a
         # miss here only matters for running straight out of cargo build.
-        if [ -d "/c/Program Files (x86)/Microsoft/EdgeWebView/Application" ] || \
-           [ -d "/c/Program Files/Microsoft/EdgeWebView/Application" ]; then
+        if [ -d "${WINC}Program Files (x86)/Microsoft/EdgeWebView/Application" ] || \
+           [ -d "${WINC}Program Files/Microsoft/EdgeWebView/Application" ]; then
             ok "WebView2 runtime"
         else
             ok "WebView2 runtime not detected - the installer fetches it"
@@ -137,7 +137,7 @@ esac
 if [ "$(uname -s)" != "Darwin" ] && [ "$(uname -s)" != "Linux" ]; then
     echo
     echo "Packaging (only needed for build_win)"
-    if [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
+    if [ -f "${WINC}Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
         ok "Inno Setup 6"
     else
         note "Inno Setup 6 - needed for the installer:  https://jrsoftware.org/isdl.php"
@@ -198,6 +198,14 @@ case "$(uname -s)" in
     Linux)  plat=linux ;;
     *)      plat=win ;;
 esac
+
+# Where the C: drive is mounted, asked rather than assumed. Git Bash puts it
+# at /c, Cygwin at /cygdrive/c, and the eight paths below used to spell the
+# first of those - so under Cygwin every one of them missed and setup reported
+# a missing toolchain, a missing Qt and a missing Inno Setup on a machine that
+# had all three. cygpath ships with both shells (see build_win, which already
+# relies on that), and the fallback keeps this harmless anywhere else.
+WINC="$(cygpath -u 'C:/' 2>/dev/null || echo /c/)"
 
 echo
 if [ "$missing" -gt 0 ]; then

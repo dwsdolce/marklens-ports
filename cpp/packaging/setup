@@ -56,6 +56,14 @@ case "$(uname -s)" in
     *)      plat=win ;;
 esac
 
+# Where the C: drive is mounted, asked rather than assumed. Git Bash puts it
+# at /c, Cygwin at /cygdrive/c, and the eight paths below used to spell the
+# first of those - so under Cygwin every one of them missed and setup reported
+# a missing toolchain, a missing Qt and a missing Inno Setup on a machine that
+# had all three. cygpath ships with both shells (see build_win, which already
+# relies on that), and the fallback keeps this harmless anywhere else.
+WINC="$(cygpath -u 'C:/' 2>/dev/null || echo /c/)"
+
 
 #===============================================
 # Finding and fetching the AppImage tools
@@ -137,7 +145,7 @@ case "$(uname -s)" in
         ;;
     *)
         # Windows. CMake locates MSVC itself, so only presence is checked.
-        VSWHERE="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+        VSWHERE="${WINC}Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
         vs_name=""
         [ -x "$VSWHERE" ] && vs_name="$("$VSWHERE" -products '*' -latest \
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 \
@@ -161,7 +169,7 @@ esac
 # /opt/Qt elsewhere - then whatever a package manager installed.
 qt_kit="$QTDIR"
 if [ -z "$qt_kit" ]; then
-    for candidate in $(ls -d /c/Qt/*/msvc*_64 /c/Qt/*/mingw*_64 \
+    for candidate in $(ls -d "$WINC"Qt/*/msvc*_64 "$WINC"Qt/*/mingw*_64 \
                              "$HOME"/Qt/*/gcc_64 /opt/Qt/*/gcc_64 \
                              "$HOME"/Qt/*/macos /opt/Qt/*/macos 2>/dev/null | sort -Vr); do
         [ -d "$candidate/lib/cmake/Qt6Core" ] && qt_kit="$candidate" && break
@@ -200,7 +208,7 @@ else
     if [ -z "$missing_modules" ]; then
         ok "Qt modules: WebEngine, WebChannel, Positioning"
     else
-        MAINTENANCE="/c/Qt/MaintenanceTool.exe"
+        MAINTENANCE="${WINC}Qt/MaintenanceTool.exe"
         if [ "$CHECK_ONLY" -eq 0 ] && [ -x "$MAINTENANCE" ]; then
             echo "  ....     adding Qt modules:$missing_modules"
             # C:/Qt/6.11.1/msvc2022_64 -> version 6.11.1, kit msvc2022_64
@@ -254,7 +262,7 @@ case "$(uname -s)" in
         fi
         ;;
     *)
-        if [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
+        if [ -f "${WINC}Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
             ok "Inno Setup 6"
         else
             note "Inno Setup 6 - needed for the installer:  https://jrsoftware.org/isdl.php"
