@@ -1,0 +1,241 @@
+// Marklens, the Markdown viewer, as an Exact app: the fourth port, beside
+// python/, cpp/ and rust/. The behaviour is shared/spec/SPEC.md's; what
+// reads files and runs regular expressions is app.ts.
+//
+// The router is the Back stack: following a link pushes a document, opening
+// one from the pickers starts a new stack (SPEC "Opening a second document").
+
+routes nav:
+  home "/"
+  doc "/doc/:path"
+  folder "/folder/:path"
+
+type Block = {
+  id: number,
+  text: string,
+}
+
+type Doc = {
+  name: string,
+  path: string,
+  blocks: Block[],
+}
+
+type FolderItem = {
+  name: string,
+  path: string,
+  isDir: bool,
+}
+
+type Folder = {
+  name: string,
+  path: string,
+  items: FolderItem[],
+}
+
+type Kept = {
+  path: string,
+  name: string,
+  kind: string,
+}
+
+type Hit = {
+  id: number,
+  block: number,
+  before: string,
+  hit: string,
+  after: string,
+}
+
+type Found = {
+  count: number,
+  capped: bool,
+  error: string,
+  hits: Hit[],
+}
+
+fn routeFor(kind: string, p: string) -> string = kind == "directory" ? path("folder", p) : path("doc", p)
+
+component Marklens:
+  state findOpen = false
+  state optionsOpen = false
+  state phrase = ""
+  state caseSensitive = false
+  state wholeWord = false
+  state regex = false
+  state wrap = true
+  state current = 0
+  state zoom = 100 persist
+
+  derive here = top(nav)
+  derive docPath = here.name == "doc" ? here.params.path : ""
+  derive folderPath = here.name == "folder" ? here.params.path : ""
+
+  resource doc = loadDocument(docPath) as shape Doc else empty()
+  resource folder = loadFolder(folderPath) as shape Folder else empty()
+  resource recent = recentDocuments() as shape Kept[] else empty()
+  resource found = findMatches(docPath, phrase, caseSensitive, wholeWord, regex) as shape Found else empty()
+
+  derive title = here.name == "doc" ? doc.name : here.name == "folder" ? folder.name : ""
+  derive currentBlock = match found.hits.at(current) { case some(h) => h.block, case none => -1 }
+  derive counter = phrase == "" ? "" : found.error != "" ? "Bad pattern" : found.count == 0 ? "No matches" : `${current + 1} of ${found.capped ? "5000+" : found.count.toString()}`
+
+  // ---- opening ----
+  action openFile:
+    showOpenFilePicker("picked-file")
+  action openFolder:
+    showDirectoryPicker("picked-folder")
+  action gotFile(value: string):
+    nav = reset(nav, path("doc", value))
+  action gotFolder(value: string):
+    nav = reset(nav, path("folder", value))
+  action openKept(kind: string, p: string):
+    nav = reset(nav, routeFor(kind, p))
+  action openItem(isDir: bool, p: string):
+    nav = push(nav, isDir ? path("folder", p) : path("doc", p))
+  action follow(url: string):
+    nav = go(nav, url)
+  action back:
+    nav = back(nav)
+  action reload:
+    refresh doc
+    refresh folder
+
+  // ---- zoom ----
+  action zoomIn:
+    zoom = min(zoom + 10, 300)
+  action zoomOut:
+    zoom = max(zoom - 10, 50)
+  action actualSize:
+    zoom = 100
+
+  // ---- find ----
+  action toggleFind:
+    let opening = !findOpen
+    findOpen = opening
+    if opening:
+      focus("find-field")
+  action closeFind:
+    findOpen = false
+  action toggleOptions:
+    optionsOpen = !optionsOpen
+  action edit(value: string):
+    phrase = value
+    current = 0
+  action toggleCase:
+    caseSensitive = !caseSensitive
+    current = 0
+  action toggleWhole:
+    wholeWord = !wholeWord
+    current = 0
+  action toggleRegex:
+    regex = !regex
+    current = 0
+  action toggleWrap:
+    wrap = !wrap
+  action show(n: number):
+    current = n
+    let b = match found.hits.at(n) { case some(h) => h.block, case none => 0 }
+    scrollIntoView(`block-${b}`)
+  action next:
+    if found.hits.length > 0:
+      show(current + 1 < found.hits.length ? current + 1 : wrap ? 0 : current)
+  action previous:
+    if found.hits.length > 0:
+      show(current > 0 ? current - 1 : wrap ? found.hits.length - 1 : 0)
+
+  view:
+    main navigationKey=`${here.id}` navigate=follow testId="app" width="100%" height="100%" display="flex" flex-direction="column":
+      input id="picked-file" display="none" change=gotFile aria-label="Open file"
+      input id="picked-folder" display="none" change=gotFolder aria-label="Open folder"
+
+      // The toolbar: the document's name at the left, the icons pushed right,
+      // in the original's order with back at the front (SPEC "Toolbar").
+      row testId="toolbar" align-items="center" gap=4 padding="6px 10px" border-bottom="1px solid -exact-separator":
+        button press=openFile aria-label="Open file" testId="open-file":
+          text "Open…"
+        button press=openFolder aria-label="Open folder" testId="open-folder":
+          text "Folder…"
+        text title testId="doc-name" font-weight=600 flex=1 margin-left=8
+        button press=back aria-label="Back" testId="back" disabled=(depth(nav) <= 1):
+          text "‹"
+        button press=toggleFind aria-label="Find" testId="find" disabled=(here.name != "doc"):
+          text "Find"
+        button press=zoomOut aria-label="Zoom out" testId="zoom-out":
+          text "−"
+        button press=zoomIn aria-label="Zoom in" testId="zoom-in":
+          text "+"
+        button press=actualSize aria-label="Actual size" testId="actual-size":
+          text `${zoom}%`
+        button press=reload aria-label="Reload" testId="reload":
+          text "Reload"
+
+      // The find bar (SPEC "Find").
+      if findOpen && here.name == "doc":
+        column testId="find-bar" border-bottom="1px solid -exact-separator" padding="6px 10px" gap=6:
+          row align-items="center" gap=6:
+            input id="find-field" value=phrase input=edit submit=next placeholder="Find" aria-label="Find in document" testId="find-field" flex=1 min-width=0
+            text counter testId="find-count" color="-exact-secondary-label"
+            button press=toggleOptions aria-label="Find options" aria-expanded=optionsOpen testId="find-options":
+              text (optionsOpen ? "▴" : "▾")
+            button press=previous aria-label="Previous match" testId="find-prev":
+              text "↑"
+            button press=next aria-label="Next match" testId="find-next":
+              text "↓"
+            button press=closeFind aria-label="Close find" testId="find-close":
+              text "✕"
+          if optionsOpen:
+            row gap=12 flex-wrap="wrap":
+              button role="checkbox" aria-checked=caseSensitive press=toggleCase testId="opt-case":
+                text "Case sensitive"
+              button role="checkbox" aria-checked=(wholeWord && !regex) disabled=regex press=toggleWhole testId="opt-whole":
+                text "Whole words only"
+              button role="checkbox" aria-checked=regex press=toggleRegex testId="opt-regex":
+                text "Regular expression"
+              button role="checkbox" aria-checked=wrap press=toggleWrap testId="opt-wrap":
+                text "Wrap around"
+            if found.error != "":
+              text found.error testId="find-error"
+            scroll max-height=180 testId="find-results":
+              column:
+                for h in found.hits key=h.id:
+                  button press=show(h.id) testId=`hit-${h.id}` background-color=(h.id == current ? "-exact-fill" : "transparent") text-align="left":
+                    row:
+                      text h.before color="-exact-secondary-label"
+                      text h.hit font-weight=600 background-color="light-dark(#ffe08a, #6b5900)"
+                      text h.after color="-exact-secondary-label"
+
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${e.id}` testId=`route-${e.name}` flex=1 min-height=0:
+          if e.id == here.id:
+            if e.name == "home":
+              // SPEC "Empty state", with the recent documents beneath it,
+              // since a web page has no File menu to hold Open Recent.
+              column padding=16 gap=8:
+                text "Open a Markdown file to view it." opacity=0.6 testId="empty"
+                if recent.length > 0:
+                  text "Recent" font-weight=600 margin-top=16
+                  for k in recent key=k.path:
+                    button press=openKept(k.kind, k.path) testId=`recent-${k.name}` text-align="left":
+                      text (k.kind == "directory" ? `${k.name}/` : k.name)
+
+            if e.name == "folder":
+              scroll flex=1 min-height=0 testId="folder":
+                column padding=16 gap=4:
+                  if failed(folder):
+                    text "This folder couldn't be read." testId="folder-error"
+                  for item in folder.items key=item.path:
+                    button press=openItem(item.isDir, item.path) testId=`item-${item.name}` text-align="left":
+                      text (item.isDir ? `${item.name}/` : item.name)
+
+            if e.name == "doc":
+              if failed(doc):
+                column padding=16 gap=8 testId="doc-error":
+                  text "This document couldn't be read."
+                  text "A link can only reach a document inside a folder you opened with Folder…." opacity=0.6
+              else:
+                scroll id="page" flex=1 min-height=0 testId="page":
+                  column padding=24 gap=12 font-size=(16 * zoom / 100) max-width="56rem":
+                    for b in doc.blocks key=b.id:
+                      column id=`block-${b.id}` padding=4 background-color=(b.id == currentBlock ? "light-dark(#fff3b0, #4d4100)" : "transparent"):
+                        text b.text markup="markdown"

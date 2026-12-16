@@ -1,0 +1,26 @@
+{
+  "name": "Marklens Exact",
+  "short_name": "Marklens",
+  "id": "solutions.ddj.marklens.exact",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
+  "app": {
+    "id": "solutions.ddj.marklens.exact",
+    "name": "Marklens Exact"
+  },
+  "web_live_markdown": true,
+  "data": ["markdown-links", "markdown-tables"],
+  "host": {
+    "macos": {
+      "minimumOS": "14.0",
+      "window": {
+        "width": 900,
+        "height": 1000,
+        "minWidth": 480,
+        "minHeight": 400
+      }
+    }
+  }
+}
