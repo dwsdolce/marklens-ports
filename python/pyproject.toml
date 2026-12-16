@@ -10,7 +10,14 @@ requires-python = ">=3.12"
 license = "MIT"
 license-files = ["../LICENSE"]
 dependencies = [
-    "PySide6>=6.11.0",
+    # Clear of QTBUG-147602, a P1 in qtbase that crashes on macOS: since
+    # 6.11.0, QImage::toCGImage() lets its CGColorSpaceRef owner go out of
+    # scope before CGImageCreate() runs, so CoreGraphics can be handed a stale
+    # colour space. Qt's own bug, not the bindings'. It affects Qt 6.11.0 and
+    # 6.11.1 and is fixed in 6.11.2 and 6.12.0; the floor is the later of the
+    # two because that is what was tested here. The C++ port is on Homebrew's
+    # Qt, which is already past it.
+    "PySide6>=6.12.0",
     "markdown-it-py>=3.0",
     "mdit-py-plugins>=0.4",
     "platformdirs>=4.0",
