@@ -94,6 +94,11 @@ runs:
             exit 1
         }
         identity=$(echo "$line" | awk '{ print $2 }')
+        # The quoted common name as well as the hash. codesign takes either,
+        # but Tauri's bundler is handed this verbatim and its documentation
+        # spells it as the full name, so give it the form it expects.
+        full=$(echo "$line" | sed -n 's/.*"\(.*\)".*/\1/p')
+        [ -n "$full" ] || { echo "Could not read the identity name from: $line"; exit 1; }
         # Reported, not relied on. The check after the build compares the
         # image against a team id written out in the workflow, because
         # comparing it against the certificate that just signed it would pass
@@ -109,7 +114,18 @@ runs:
           --issuer "$API_ISSUER_ID" --keychain "$keychain"
         rm "$RUNNER_TEMP/AuthKey.p8"
 
+        # Two pairs, because the Rust port signs two things with two tools.
+        # Tauri's bundler signs and notarises the .app from APPLE_*, and each
+        # port's build_mac signs, notarises and staples the disk image from
+        # CODESIGN_IDENTITY and NOTARY_PROFILE. Setting only the second pair
+        # left the .app unsigned, and Apple rejected the Rust image with "the
+        # signature of the binary is invalid" against
+        # Marklens Rust.app/Contents/MacOS/marklens-rust. The C++ and Python
+        # ports ignore the APPLE_* names, so setting them everywhere costs
+        # nothing and keeps one action for all three.
         echo "CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
         echo "NOTARY_PROFILE=$NOTARY_PROFILE_NAME" >> "$GITHUB_ENV"
+        echo "APPLE_SIGNING_IDENTITY=$full" >> "$GITHUB_ENV"
+        echo "APPLE_KEYCHAIN_PROFILE=$NOTARY_PROFILE_NAME" >> "$GITHUB_ENV"
         echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
         echo "SIGNING_TEAM_ID=$team" >> "$GITHUB_ENV"
