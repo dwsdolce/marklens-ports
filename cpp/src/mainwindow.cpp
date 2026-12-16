@@ -716,7 +716,10 @@ void MainWindow::runFindJs(const QString &expression,
     if (callback)
         m_view->page()->runJavaScript(expression, 0, callback);
     else
-        m_view->page()->runJavaScript(expression, 0);
+        // No world id: 0 is the default, and Qt 6.12's deprecated
+        // runJavaScript(script, std::nullptr_t) makes a literal 0 ambiguous
+        // between that and the quint32 world id, which MSVC refuses.
+        m_view->page()->runJavaScript(expression);
 }
 
 void MainWindow::clearSearch() {

@@ -156,13 +156,21 @@ jobs:
 
       # WebEngine is not part of the base install and pulls in WebChannel and
       # Positioning, exactly as cpp/README.md tells a person installing Qt by
-      # hand. 6.12.0 is what the ports are developed against, and testing the Qt
-      # that ships is the point - Homebrew's qt is 6.12.0 and PySide6 6.12.0
-      # carries the same Qt, so this is now one version across all three ports.
+      # hand. 6.12.1 is what the ports are developed against, and testing the Qt
+      # that ships is the point - Homebrew's qt is 6.12.1 and PySide6 6.12.1
+      # carries the same Qt, so this is one version across all three ports.
       #
       # It was 6.11.1 until QTBUG-147602, a crash in QImage::toCGImage() on
       # macOS, made 6.11.0 and 6.11.1 the two releases not to be on. 6.11.2
-      # also carries that fix; 6.12.0 is simply where the ports went.
+      # also carries that fix.
+      #
+      # It was 6.12.0 for a day, and on Windows every test that starts
+      # WebEngine timed out while core passed. What aqt installed there was not
+      # the 6.12.0 Qt's own installer gives: its headers lacked the
+      # runJavaScript(script, std::nullptr_t) overloads, so it compiled a call
+      # that Qt's 6.12.0 and 6.12.1 both refuse, and Qt's 6.12.0 passed every
+      # test on a Windows machine. A fresh download hung the same way, so it was
+      # not a stale cache.
       #
       # aqtsource, rather than the released aqtinstall, because Qt 6.11
       # reorganised its Windows repository - packages moved out of a combined
@@ -184,7 +192,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.12.0'
+          version: '6.12.1'
           arch: ${{ matrix.qt_arch }}
           aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
           modules: qtwebengine qtwebchannel qtpositioning
