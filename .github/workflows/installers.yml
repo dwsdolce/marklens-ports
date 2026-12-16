@@ -101,6 +101,13 @@ jobs:
       # Downloads linuxdeploy and its Qt plugin into packaging/tools/. On the
       # other two platforms the deploy tool comes from the Python wheel, so
       # there is nothing to fetch and setup is a check.
+      # Every port's build_mac makes its disk image with create-dmg, and the
+      # two Qt ports' setup checks for it. Not on a runner by default; sheaf
+      # and guitar_tap install it the same way.
+      - name: create-dmg
+        if: runner.os == 'macOS'
+        run: brew install create-dmg
+
       - name: Setup
         working-directory: python
         shell: bash
@@ -202,10 +209,21 @@ jobs:
       # has. If setup cannot do that here, it would not do it for somebody
       # cloning the repository either - so a failure in this step is a real
       # finding rather than CI being awkward.
+      # Every port's build_mac makes its disk image with create-dmg, and the
+      # two Qt ports' setup checks for it. Not on a runner by default; sheaf
+      # and guitar_tap install it the same way.
+      - name: create-dmg
+        if: runner.os == 'macOS'
+        run: brew install create-dmg
+
+      # QTDIR because aqt puts Qt somewhere setup does not search - not
+      # ~/Qt, not /opt/Qt, not brew - and it reported "MISSING Qt 6" with Qt
+      # installed and QT_ROOT_DIR set. QTDIR is the override setup looks at
+      # first, and the same one CMakeLists.txt honours.
       - name: Setup
         working-directory: cpp
         shell: bash
-        run: packaging/setup
+        run: QTDIR="$QT_ROOT_DIR" packaging/setup
 
       - name: Build installer
         working-directory: cpp
@@ -273,6 +291,13 @@ jobs:
 
       # Installs the Tauri CLI with cargo, which is the slow part of this job
       # and why rust-cache is above it.
+      # Every port's build_mac makes its disk image with create-dmg, and the
+      # two Qt ports' setup checks for it. Not on a runner by default; sheaf
+      # and guitar_tap install it the same way.
+      - name: create-dmg
+        if: runner.os == 'macOS'
+        run: brew install create-dmg
+
       - name: Setup
         working-directory: rust
         shell: bash
