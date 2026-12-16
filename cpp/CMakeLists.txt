@@ -360,6 +360,18 @@ add_test(NAME fragment COMMAND frag_smoke)
 set(MARKLENS_GUI_TESTS smoke navigation fragment back find findcases)
 set(MARKLENS_ALL_TESTS core ${MARKLENS_GUI_TESTS})
 
+# A hung test is worse than a failing one, because nothing says it is hung.
+# Qt 6.12 on Windows made `smoke` stop returning - its own 12-second quit()
+# did not get it out, which is what a GUI test's internal guard cannot cover:
+# if the event loop never starts, or if exec() returns and the process will
+# not exit, the timer never runs. ctest is outside the process and can always
+# say no. Five runs sat in that state for over an hour before anyone looked.
+#
+# 180s is far above anything legitimate - the slowest here is `findcases` at
+# about nine seconds, and Windows is slower but not twenty times slower - and
+# far below the six hours a runner allows.
+set_tests_properties(${MARKLENS_ALL_TESTS} PROPERTIES TIMEOUT 180)
+
 set_tests_properties(${MARKLENS_GUI_TESTS} PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox;QTWEBENGINE_DISABLE_SANDBOX=1"
 )
