@@ -1,7 +1,8 @@
 # Handoff: the Exact port of MarkLens, continued on macOS
 
 Written for Claude Code on macOS, picking up from a Windows session on
-2026-12-15, and continued on a Mac on 2026-12-16.
+2026-12-15, continued on a Mac on 2026-12-16, and re-tested on Windows with a
+rebuilt Exact the same evening.
 
 **The port is parked.** It has two blockers, and both are in Exact rather than
 in this code: the file pickers no host admits, and a data module shape whose
@@ -161,6 +162,53 @@ a temporary directory during the check and never written beside the app, so
 reading the real `Source`, `Args` and `Result` for this app needs the
 compiler, not the filesystem.
 
+## Re-tested on Windows, 2026-12-16
+
+Exact rebuilt from its checkout at `0532c59546` ("Keep the UIKit reading
+position when navigation bars change"), which follows "Keep Windows form
+controls reachable at large text sizes (#5420)". It still reports 0.1.0. Both
+blockers stand.
+
+**Blocker 2 is now readable rather than inferred.**
+`contract types app.contract -o app.d.ts` (with `EXACT_ROOT` set) writes the
+generated declarations to a file, which the Mac session could not get at. They
+say what the type check said:
+
+```ts
+export type Sources = { [S in Source]: (...args: Args<S>) => Result<S> | Promise<Result<S>> };
+```
+
+There is no `store` or `storage` parameter, and no global that offers storage:
+the three `declare global` blocks hold `fetch`, sign-in, canvas capture and
+network listeners. One new detail: agent tool handlers do get storage,
+`(args: SchemaInput<S>, store: Store, storage: Storage) => unknown`, so storage
+reaches some code in a data module, just not a source.
+
+**Blocker 1 moved on one host.** The new **Linux** host
+(`exact check linux --strict`) does not refuse `showOpenFilePicker` or
+`showDirectoryPicker`; its only finding was the TypeScript tools this machine
+lacks. macOS still refuses both. iOS and Android were not re-checked.
+
+**Windows itself cannot run this app.** The host's README
+(`../exact/host/windows/README.md`, "Preview limits") says "Images,
+application functions, HTTP, host commands, native modules and explicit link
+targets remain outside the preview" - no data module, no pickers, no
+`scrollIntoView`, in either Windows build. One-element probe apps through
+`exact-windows`:
+
+| Probe | Result |
+|---|---|
+| rows, columns, buttons, scroll, opacity, checkbox-role buttons | opens |
+| `text … markup="markdown"` | opens (new) |
+| `routes` with `main` navigation | refused: "Windows preview cannot display Image" |
+| any `resource` | refused: "Windows preview has no application function for load" |
+| any `input` | refused: "Windows text services are unavailable" (`host/windows/src/lib.rs:138`) |
+
+Routes and text fields need the other build, `exact-windows-form` with its
+`apps` feature, which was not installed. `exact dev`, `exact check` and
+sessions (`exact open`, `show`) still have no Windows host, and
+`exact build windows` still reports no packager.
+
 ## Contract lessons from the first session
 
 - Indentation-based. Nodes are written `name attr=value`, events bind to
@@ -195,6 +243,10 @@ cd exact && exact check macos --strict
 
 Two findings instead of three means the data module shape is settled and step
 3 is worth starting. Zero means both are, and the plan below runs as written.
+
+Blocker 2 can also be read directly, on any machine and without the TypeScript
+tools: `contract types app.contract -o app.d.ts`, then look at `Sources`. When
+its functions take `storage` (or a global offers it), the shape has moved.
 
 1. ~~**Environment.**~~ Done: macOS ready, TypeScript tools installed.
 2. ~~**Baseline.**~~ Done: two picker refusals plus the `app.ts` type check.
